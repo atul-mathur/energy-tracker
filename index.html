@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Energy Tracker</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', sans-serif; background: #f8fafc; min-height: 100vh; }
+    #app { max-width: 420px; margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; }
+
+    .header { background: #fff; border-bottom: 1px solid #e2e8f0; padding: 20px 20px 0; }
+    .header h1 { font-size: 22px; font-weight: 700; color: #0f172a; }
+    .header p { font-size: 13px; color: #94a3b8; margin: 2px 0 16px; }
+    .tabs { display: flex; border-bottom: 1px solid #e2e8f0; }
+    .tab { flex: 1; padding: 10px 0; border: none; background: none; cursor: pointer; font-size: 14px; font-weight: 600; color: #94a3b8; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+    .tab.active { color: #6366f1; border-bottom-color: #6366f1; }
+
+    .content { flex: 1; overflow: auto; padding: 20px; }
+
+    .energy-btns { display: flex; gap: 10px; margin-bottom: 16px; }
+    .energy-btn { flex: 1; padding: 14px 8px; border-radius: 14px; border: 2px solid #e2e8f0; background: #fff; cursor: pointer; transition: all 0.15s; text-align: center; }
+    .energy-btn .emoji { font-size: 26px; }
+    .energy-btn .label { font-size: 13px; font-weight: 700; color: #64748b; margin-top: 4px; }
+
+    input[type="text"] { width: 100%; padding: 13px 14px; border-radius: 12px; border: 1.5px solid #e2e8f0; font-size: 15px; outline: none; background: #fff; color: #0f172a; margin-bottom: 14px; font-family: inherit; }
+    input[type="text"]:focus { border-color: #6366f1; }
+
+    #logBtn { width: 100%; padding: 15px; border-radius: 12px; border: none; background: #e2e8f0; color: #94a3b8; font-size: 16px; font-weight: 700; cursor: not-allowed; transition: all 0.15s; font-family: inherit; }
+    #logBtn.active { background: #6366f1; color: #fff; cursor: pointer; }
+
+    .section-title { font-size: 13px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px; margin: 28px 0 12px; }
+    .entry { display: flex; align-items: center; gap: 12px; background: #fff; border-radius: 12px; padding: 12px 14px; margin-bottom: 8px; border: 1px solid #f1f5f9; }
+    .entry .emoji { font-size: 22px; }
+    .entry .info { flex: 1; }
+    .entry .activity { font-size: 14px; font-weight: 600; color: #0f172a; }
+    .entry .activity.empty { color: #cbd5e1; }
+    .entry .time { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+    .entry .badge { font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 20px; white-space: nowrap; }
+
+    .empty-state { text-align: center; margin-top: 60px; color: #cbd5e1; }
+    .empty-state .big { font-size: 48px; }
+    .empty-state p { margin-top: 12px; font-size: 15px; line-height: 1.6; }
+
+    .insight-card { background: #fff; border-radius: 14px; padding: 16px; margin-bottom: 12px; border: 1px solid #f1f5f9; }
+    .insight-card .card-title { font-size: 13px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px; }
+    .bar-row { display: flex; justify-content: space-between; margin-bottom: 8px; }
+    .bar-row span:first-child { font-size: 15px; font-weight: 600; color: #0f172a; }
+    .bar-track { height: 8px; background: #f1f5f9; border-radius: 99px; }
+    .bar-fill { height: 8px; border-radius: 99px; transition: width 0.5s; }
+    .peak-hour { font-size: 28px; font-weight: 700; color: #22c55e; margin: 6px 0 4px; }
+    .tip-card { background: #eef2ff; border-radius: 14px; padding: 16px; margin-top: 12px; }
+    .tip-title { font-size: 13px; font-weight: 700; color: #6366f1; }
+    .tip-text { font-size: 14px; color: #4338ca; margin-top: 6px; line-height: 1.5; }
+  </style>
+</head>
+<body>
+<div id="app">
+  <div class="header">
+    <h1>Energy Tracker</h1>
+    <p>How are you feeling right now?</p>
+    <div class="tabs">
+      <button class="tab active" onclick="setView('log')">📋 Log</button>
+      <button class="tab" onclick="setView('insights')">📊 Insights</button>
+    </div>
+  </div>
+  <div class="content" id="content"></div>
+</div>
+
+<script>
+  const LEVELS = [
+    { key: "high",   label: "High",   color: "#22c55e", bg: "#f0fdf4", border: "#86efac" },
+    { key: "medium", label: "Medium", color: "#eab308", bg: "#fefce8", border: "#fde047" },
+    { key: "low",    label: "Low",    color: "#ef4444", bg: "#fef2f2", border: "#fca5a5" },
+  ];
+
+  let entries = JSON.parse(localStorage.getItem("energy-log") || "[]");
+  let selected = null;
+  let currentView = "log";
+
+  function save() { localStorage.setItem("energy-log", JSON.stringify(entries)); }
+
+  function fmtTime(ts) { return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
+  function fmtDate(ts) { return new Date(ts).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }); }
+  function todayStr() { return new Date().toDateString(); }
+  function lvl(key) { return LEVELS.find(l => l.key === key); }
+
+  function setView(v) {
+    currentView = v;
+    document.querySelectorAll(".tab").forEach((t, i) => t.classList.toggle("active", (i === 0 && v === "log") || (i === 1 && v === "insights")));
+    render();
+  }
+
+  function selectEnergy(key) {
+    selected = key;
+    const l = lvl(key);
+    document.querySelectorAll(".energy-btn").forEach(b => {
+      const bl = lvl(b.dataset.key);
+      const isSelected = b.dataset.key === key;
+      b.style.borderColor = isSelected ? bl.color : "#e2e8f0";
+      b.style.background = isSelected ? bl.bg : "#fff";
+      b.style.transform = isSelected ? "scale(1.04)" : "scale(1)";
+      b.querySelector(".label").style.color = isSelected ? bl.color : "#64748b";
+    });
+    const btn = document.getElementById("logBtn");
+    btn.classList.add("active");
+    btn.style.background = l.color;
+  }
+
+  function logEntry() {
+    if (!selected) return;
+    const activity = document.getElementById("activityInput").value.trim();
+    entries.unshift({ id: Date.now(), ts: Date.now(), level: selected, activity });
+    save();
+    selected = null;
+    render();
+    // flash saved
+    const btn = document.getElementById("logBtn");
+    if (btn) { btn.textContent = "✓ Logged!"; setTimeout(() => render(), 1200); }
+  }
+
+  function renderLog() {
+    const today = entries.filter(e => new Date(e.ts).toDateString() === todayStr());
+    const past = entries.filter(e => new Date(e.ts).toDateString() !== todayStr());
+
+    let html = `
+      <div class="energy-btns">
+        ${LEVELS.map(l => `
+          <div class="energy-btn" data-key="${l.key}" onclick="selectEnergy('${l.key}')">
+              <div class="label">${l.label}</div>
+          </div>`).join("")}
+      </div>
+      <input type="text" id="activityInput" placeholder="What are you doing? (optional)" onkeydown="if(event.key==='Enter') logEntry()" />
+      <button id="logBtn" onclick="logEntry()">Log Energy</button>
+    `;
+
+    if (today.length) {
+      html += `<div class="section-title">Today</div>`;
+      today.forEach(e => {
+        const l = lvl(e.level);
+        html += `        <div class="entry">
+          <div class="info">
+            <div class="activity ${e.activity ? "" : "empty"}">${e.activity || "No activity noted"}</div>
+            <div class="time">${fmtTime(e.ts)}</div>
+          </div>
+          <div class="badge" style="color:${l.color};background:${l.bg}">${l.label}</div>
+        </div>`;
+      });
+    }
+
+    if (past.length) {
+      html += `<div class="section-title">Earlier</div>`;
+      past.slice(0, 20).forEach(e => {
+        const l = lvl(e.level);
+        html += `<div class="entry" style="opacity:0.8">
+          <div class="info">
+            <div class="activity ${e.activity ? "" : "empty"}">${e.activity || "No activity noted"}</div>
+            <div class="time">${fmtDate(e.ts)} · ${fmtTime(e.ts)}</div>
+          </div>
+          <div class="badge" style="color:${l.color};background:${l.bg}">${l.label}</div>
+        </div>`;
+      });
+    }
+
+    if (!entries.length) {
+      html += `<div class="empty-state"><div class="big">⚡</div><p>No entries yet.<br/>Log your first energy check-in!</p></div>`;
+    }
+
+    return html;
+  }
+
+  function renderInsights() {
+    const today = entries.filter(e => new Date(e.ts).toDateString() === todayStr());
+    if (!today.length) return `<div class="empty-state"><div class="big">📊</div><p>Log some entries to see insights!</p></div>`;
+
+    const total = today.length;
+    const counts = { high: 0, medium: 0, low: 0 };
+    today.forEach(e => counts[e.level]++);
+
+    const hourMap = {};
+    today.forEach(e => {
+      const h = new Date(e.ts).getHours();
+      if (!hourMap[h]) hourMap[h] = { high: 0, total: 0 };
+      hourMap[h].total++;
+      if (e.level === "high") hourMap[h].high++;
+    });
+    const peakEntry = Object.entries(hourMap).sort((a, b) => b[1].high - a[1].high)[0];
+    let peakLabel = null;
+    if (peakEntry) {
+      const h = parseInt(peakEntry[0]);
+      peakLabel = `${h === 0 ? 12 : h > 12 ? h - 12 : h}:00 ${h >= 12 ? "pm" : "am"}`;
+    }
+
+    const tip = counts.high >= counts.medium + counts.low
+      ? "Great job! You're spending most of today in a high energy state. 🎉"
+      : counts.low > counts.high
+      ? "Your energy has been low today. Try a short walk, hydration, or a break."
+      : "You have a mix of energy today. Notice what activities boost your energy!";
+
+    let html = `<div class="section-title">Today's Summary</div>`;
+    LEVELS.forEach(l => {
+      const pct = Math.round((counts[l.key] / total) * 100);
+      html += `<div class="insight-card">
+        <div class="bar-row"><span>${l.emoji} ${l.label}</span><span style="font-size:14px;font-weight:700;color:${l.color}">${counts[l.key]} logs · ${pct}%</span></div>
+        <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${l.color}"></div></div>
+      </div>`;
+    });
+
+    if (peakLabel) {
+      html += `<div class="insight-card">
+        <div class="card-title">Peak Energy Time</div>
+        <div class="peak-hour">${peakLabel}</div>
+        <div style="font-size:13px;color:#64748b">You tend to feel most energized around this time</div>
+      </div>`;
+    }
+
+    html += `<div class="tip-card"><div class="tip-title">💡 Tip</div><div class="tip-text">${tip}</div></div>`;
+    return html;
+  }
+
+  function render() {
+    document.getElementById("content").innerHTML = currentView === "log" ? renderLog() : renderInsights();
+  }
+
+  render();
+</script>
+</body>
+</html>
